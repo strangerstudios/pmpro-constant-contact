@@ -161,6 +161,27 @@ function pmprocc_sync_contact_for_user( $user_id, $update_tags = true ) {
 	}
 
 	// ------------------------------------------------------------------
+	// Never resubscribe a contact who unsubscribed in Constant Contact.
+	// ------------------------------------------------------------------
+	$existing = pmprocc_get_existing_contact( $user_id, $user->user_email );
+	if ( is_wp_error( $existing ) ) {
+		pmprocc_log( "Could not check existing contact for user {$user_id}; skipping sync: " . $existing->get_error_message() );
+		return;
+	}
+
+	if ( ! empty( $existing ) && pmprocc_contact_is_unsubscribed( $existing ) ) {
+		// The sign_up_form upsert can opt an unsubscribed contact back in, so skip it and only sync tags.
+		$contact_id = $existing['contact_id'];
+		update_user_meta( $user_id, 'pmprocc_contact_id', $contact_id );
+		pmprocc_log( "Contact {$contact_id} for user {$user_id} is unsubscribed; skipping upsert." );
+
+		if ( $update_tags ) {
+			pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids );
+		}
+		return;
+	}
+
+	// ------------------------------------------------------------------
 	// Upsert the contact.
 	// ------------------------------------------------------------------
 	$contact_data = array(
@@ -302,6 +323,57 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 // ------------------------------------------------------------------
 // Helpers
 // ------------------------------------------------------------------
+
+/**
+ * Find the Constant Contact contact for a user, if one exists.
+ *
+ * Uses the stored contact ID when it still matches the user's email, otherwise
+ * looks the contact up by email (including unsubscribed contacts).
+ *
+ * @param int    $user_id WordPress user ID.
+ * @param string $email   The user's email address.
+ * @return array|null|WP_Error Contact data, null if none exists, or WP_Error if the lookup failed.
+ */
+function pmprocc_get_existing_contact( $user_id, $email ) {
+	$api        = PMPro_Constant_Contact_API::get_instance();
+	$contact_id = get_user_meta( $user_id, 'pmprocc_contact_id', true );
+
+	if ( ! empty( $contact_id ) ) {
+		$contact = $api->get_contact( $contact_id );
+		if ( ! is_wp_error( $contact ) ) {
+			$contact_email = isset( $contact['email_address']['address'] ) ? $contact['email_address']['address'] : '';
+			if ( 0 === strcasecmp( $contact_email, $email ) ) {
+				return $contact;
+			}
+		} else {
+			$error_data = $contact->get_error_data();
+			if ( empty( $error_data['status'] ) || 404 !== (int) $error_data['status'] ) {
+				return $contact;
+			}
+		}
+	}
+
+	$result = $api->request( '/contacts', 'GET', array(), array(
+		'email'  => $email,
+		'status' => 'all',
+	) );
+
+	if ( is_wp_error( $result ) ) {
+		return $result;
+	}
+
+	return ! empty( $result['contacts'][0] ) ? $result['contacts'][0] : null;
+}
+
+/**
+ * Check whether a contact has unsubscribed from email.
+ *
+ * @param array $contact Contact data from the Constant Contact API.
+ * @return bool
+ */
+function pmprocc_contact_is_unsubscribed( $contact ) {
+	return isset( $contact['email_address']['permission_to_send'] ) && 'unsubscribed' === $contact['email_address']['permission_to_send'];
+}
 
 /**
  * Get all tag IDs configured across all levels.
