@@ -82,7 +82,7 @@ function pmprocc_maybe_set_default_options() {
 		pmprocc_activation();
 	}
 }
-add_action( 'admin_init', 'pmprocc_maybe_set_default_options' );
+add_action( 'admin_init', 'pmprocc_maybe_set_default_options', 1 );
 
 /**
  * Add plugin action links.
