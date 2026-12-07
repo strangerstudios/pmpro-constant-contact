@@ -3,7 +3,7 @@
  * Plugin Name: Paid Memberships Pro - Constant Contact Add On
  * Plugin URI: https://www.paidmembershipspro.com/add-ons/pmpro-constant-contact/
  * Description: Sync PMPro members to a Constant Contact list with tags assigned per membership level.
- * Version: 2.0.2
+ * Version: 2.0.3
  * Author: Paid Memberships Pro
  * Author URI: https://www.paidmembershipspro.com
  * License: GPL-2.0+
@@ -19,7 +19,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'PMPROCC_VERSION', '2.0.2' );
+define( 'PMPROCC_VERSION', '2.0.3' );
 define( 'PMPROCC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PMPROCC_BASENAME', plugin_basename( __FILE__ ) );
 define( 'PMPROCC_URL', plugin_dir_url( __FILE__ ) );
@@ -74,7 +74,7 @@ register_activation_hook( __FILE__, 'pmprocc_activation' );
  * 2.0 defaults were never applied. Sites with no saved options at all (such as
  * subsites after a network activation) never ran the activation hook either.
  *
- * @since TBD
+ * @since 2.0.3
  */
 function pmprocc_maybe_set_default_options() {
 	$options = get_option( 'pmprocc_options' );
