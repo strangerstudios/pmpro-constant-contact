@@ -245,11 +245,16 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 	$api     = PMPro_Constant_Contact_API::get_instance();
 	$options = get_option( 'pmprocc_options', array() );
 
-	// Build the set of tags this user should have.
-	$required_tags = array();
+	// Build the set of tags this user should have: their level tags, or the
+	// non-member tags if they have no membership level.
+	$nonmember_tags = pmprocc_get_nonmember_tags();
+	$required_tags  = array();
 	foreach ( $level_ids as $lid ) {
 		$level_tags    = ! empty( $options[ 'level_' . $lid . '_tags' ] ) ? $options[ 'level_' . $lid . '_tags' ] : array();
 		$required_tags = array_merge( $required_tags, $level_tags );
+	}
+	if ( empty( $level_ids ) ) {
+		$required_tags = $nonmember_tags;
 	}
 	$required_tags = array_unique( array_filter( $required_tags ) );
 
@@ -264,19 +269,19 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 	 * however, that tags added this way are not in the controlled set and so
 	 * will not be removed automatically when they no longer apply.
 	 *
-	 * @param array   $required_tags Tag IDs to assign based on membership levels.
+	 * @param array   $required_tags Tag IDs to assign based on membership levels, or the non-member tags if the user has no level.
 	 * @param WP_User $user          The WordPress user.
 	 * @param array   $level_ids     Current membership level IDs.
 	 */
 	$required_tags = apply_filters( 'pmprocc_contact_tag_ids', $required_tags, $user, $level_ids );
 
-	// Get all controlled tags (any tag mapped to any level).
+	// Get all controlled tags (any tag mapped to any level, plus the non-member tags).
 	$controlled_tags = pmprocc_get_all_configured_tags();
 
 	/**
 	 * Filter the set of tag IDs that PMPro controls (and may add/remove).
 	 *
-	 * @param array $controlled_tags Tag IDs mapped to any membership level.
+	 * @param array $controlled_tags Tag IDs mapped to any membership level or set as non-member tags.
 	 */
 	$controlled_tags = apply_filters( 'pmprocc_controlled_tag_ids', $controlled_tags );
 
@@ -306,16 +311,22 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 		}
 	}
 
-	// Tags to remove.
+	// Tags to remove. The "Remove Tags on Level Change" setting only governs
+	// level tags. Non-member tags are always removed once they no longer apply,
+	// so members who rejoin don't keep receiving campaigns aimed at lapsed
+	// members. A tag that is also mapped to a level follows the setting.
 	if ( ! empty( $options['remove_tags'] ) ) {
-		$tags_to_remove = array_diff( $current_controlled, $required_tags );
-		if ( ! empty( $tags_to_remove ) ) {
-			$result = $api->remove_tags_from_contacts( array( $contact_id ), array_values( $tags_to_remove ) );
-			if ( is_wp_error( $result ) ) {
-				pmprocc_log( "Failed to queue tag removals for contact {$contact_id}: " . $result->get_error_message() );
-			} else {
-				pmprocc_log( "Queued tags to remove from contact {$contact_id}: " . implode( ',', $tags_to_remove ) );
-			}
+		$removable_tags = $current_controlled;
+	} else {
+		$removable_tags = array_intersect( $current_controlled, array_diff( $nonmember_tags, pmprocc_get_level_tags() ) );
+	}
+	$tags_to_remove = array_diff( $removable_tags, $required_tags );
+	if ( ! empty( $tags_to_remove ) ) {
+		$result = $api->remove_tags_from_contacts( array( $contact_id ), array_values( $tags_to_remove ) );
+		if ( is_wp_error( $result ) ) {
+			pmprocc_log( "Failed to queue tag removals for contact {$contact_id}: " . $result->get_error_message() );
+		} else {
+			pmprocc_log( "Queued tags to remove from contact {$contact_id}: " . implode( ',', $tags_to_remove ) );
 		}
 	}
 }
@@ -376,11 +387,38 @@ function pmprocc_contact_is_unsubscribed( $contact ) {
 }
 
 /**
- * Get all tag IDs configured across all levels.
+ * Get all tag IDs the plugin controls: level tags plus non-member tags.
  *
  * @return array
  */
 function pmprocc_get_all_configured_tags() {
+	return array_unique( array_merge( pmprocc_get_level_tags(), pmprocc_get_nonmember_tags() ) );
+}
+
+/**
+ * Get the tag IDs set as non-member tags.
+ *
+ * Non-member tags are applied when a contact has no membership level.
+ *
+ * @since TBD
+ *
+ * @return array
+ */
+function pmprocc_get_nonmember_tags() {
+	$options = get_option( 'pmprocc_options', array() );
+	$tags    = ! empty( $options['nonmember_tags'] ) && is_array( $options['nonmember_tags'] ) ? $options['nonmember_tags'] : array();
+
+	return array_unique( array_filter( $tags ) );
+}
+
+/**
+ * Get all tag IDs configured across all levels.
+ *
+ * @since TBD
+ *
+ * @return array
+ */
+function pmprocc_get_level_tags() {
 	$options  = get_option( 'pmprocc_options', array() );
 	$all_tags = array();
 

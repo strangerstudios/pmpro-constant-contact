@@ -18,6 +18,7 @@ This plugin integrates Paid Memberships Pro with Constant Contact using the v3 A
 
 * **OAuth 2.0 Authentication** — Secure connection using your Constant Contact application's API Key and Secret (PKCE is used automatically for public clients without a secret).
 * **Tags per Level** — Assign tags for each membership level to segment your members. Only PMPro-controlled tags are modified; manually applied tags are preserved.
+* **Non-Member Tags** — Tag contacts who no longer have a membership level (for example, after their membership expires or is cancelled) so you can target them with win-back campaigns. These tags are removed automatically when the contact gets a membership level again.
 * **Profile Sync** — Optionally sync contact data and tags when a user updates their WordPress profile.
 * **Background Processing** — Uses PMPro Action Scheduler for non-blocking sync operations.
 * **Developer Friendly** — Filter hooks for customizing contact data, custom fields, and tag behavior.
@@ -52,11 +53,11 @@ The plugin syncs members when their membership level changes or when they update
 
 = Will this remove tags I applied manually in Constant Contact? =
 
-No. The plugin only manages tags that are mapped to PMPro membership levels. Any tags you apply manually in Constant Contact are left untouched.
+No. The plugin only manages tags that are mapped to PMPro membership levels or set as non-member tags. Any tags you apply manually in Constant Contact are left untouched.
 
 = What happens when a member cancels? =
 
-Level-specific tags are removed (if tag removal is enabled). The contact remains on your member list so you can continue to reach them with win-back campaigns; remove or unsubscribe contacts directly in Constant Contact if desired. Note that Constant Contact bills by active contact count.
+Level-specific tags are removed (if tag removal is enabled), and any non-member tags you have chosen are added. The contact remains on your member list so you can continue to reach them with win-back campaigns; remove or unsubscribe contacts directly in Constant Contact if desired. Note that Constant Contact bills by active contact count.
 
 = Why one list with tags instead of a list per level? =
 
