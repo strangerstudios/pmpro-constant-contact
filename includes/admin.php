@@ -300,7 +300,7 @@ function pmprocc_settings_page() {
 								$selected = ! empty( $options['nonmember_tags'] ) ? $options['nonmember_tags'] : array();
 								pmprocc_render_checkbox_list( 'pmprocc_options[nonmember_tags][]', $tags, $selected, 'tag_id' );
 								?>
-								<p class="description"><?php esc_html_e( 'Applied when a contact no longer has any membership level, such as after their membership expires or is cancelled. Removed automatically when they get a membership level again.', 'pmpro-constant-contact' ); ?></p>
+								<p class="description"><?php esc_html_e( 'Applied when a contact no longer has any membership level, such as after their membership expires or is cancelled. Removed automatically when they get a membership level again. Contacts are updated on their next membership change or profile update.', 'pmpro-constant-contact' ); ?></p>
 							</td>
 						</tr>
 					</table>

@@ -49,11 +49,15 @@ This plugin integrates Paid Memberships Pro with Constant Contact using the v3 A
 
 = Does this sync existing members? =
 
-The plugin syncs members when their membership level changes or when they update their profile. To sync existing members, you can trigger a membership level or profile update for those users.
+The plugin syncs members when their membership level changes or when they update their profile. To sync existing members, you can trigger a membership level or profile update for those users. This also applies to non-member tags: users whose membership ended before you set them are tagged on their next membership change or profile update.
 
 = Will this remove tags I applied manually in Constant Contact? =
 
 No. The plugin only manages tags that are mapped to PMPro membership levels or set as non-member tags. Any tags you apply manually in Constant Contact are left untouched.
+
+= What happens if I change which tags are mapped? =
+
+Tags you remove from a level or from Non-Members are no longer managed by the plugin, so contacts who already have them keep them. If you stop using a non-member tag, remove it from your contacts (or delete the tag) in Constant Contact so members who rejoin aren't included in win-back campaigns. Newly mapped tags are applied on each contact's next membership change or profile update.
 
 = What happens when a member cancels? =
 
