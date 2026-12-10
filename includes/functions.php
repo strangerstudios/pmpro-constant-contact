@@ -117,9 +117,9 @@ add_action( 'init', 'pmprocc_register_action_scheduler' );
 /**
  * Sync a single user to Constant Contact.
  *
- * Adds members to the configured list and optionally manages tags. Matching
- * the Kit Add On, contacts are never removed from the list — losing a
- * membership level only removes the PMPro-controlled tags.
+ * Adds members to the configured list and optionally manages tags. Contacts
+ * are never removed from the list — losing a membership level only removes
+ * the PMPro-controlled tags.
  *
  * @param int  $user_id     WordPress user ID.
  * @param bool $update_tags Whether to sync tags.
@@ -151,13 +151,17 @@ function pmprocc_sync_contact_for_user( $user_id, $update_tags = true ) {
 
 	pmprocc_log( "Syncing user {$user_id} (" . pmprocc_mask_email( $user->user_email ) . '), levels: ' . implode( ',', $level_ids ) );
 
-	// Nothing to sync for a user with no levels and no stored contact.
-	// Mirrors pmpro-kit's "no levels and no subscriber ID" bail to avoid
-	// needless remote calls.
+	// Nothing to sync for a user with no levels and no stored contact, so
+	// avoid needless remote calls. The exception is a former member when
+	// non-member tags are set: members from before 2.0 (or added to Constant
+	// Contact by other means) may have a contact without a stored ID, so look
+	// them up by email below so they can still get the non-member tags.
 	$stored_contact_id = get_user_meta( $user_id, 'pmprocc_contact_id', true );
 	if ( empty( $level_ids ) && empty( $stored_contact_id ) ) {
-		pmprocc_log( "Nothing to sync for user {$user_id} (no levels, no stored contact)." );
-		return;
+		if ( empty( pmprocc_get_nonmember_tags() ) || ! pmprocc_user_had_membership( $user_id ) ) {
+			pmprocc_log( "Nothing to sync for user {$user_id} (no levels, no stored contact)." );
+			return;
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -166,6 +170,12 @@ function pmprocc_sync_contact_for_user( $user_id, $update_tags = true ) {
 	$existing = pmprocc_get_existing_contact( $user_id, $user->user_email );
 	if ( is_wp_error( $existing ) ) {
 		pmprocc_log( "Could not check existing contact for user {$user_id}; skipping sync: " . $existing->get_error_message() );
+		return;
+	}
+
+	// Never create a contact for a user without a membership level.
+	if ( empty( $existing ) && empty( $level_ids ) ) {
+		pmprocc_log( "Nothing to sync for user {$user_id} (no levels, no existing contact)." );
 		return;
 	}
 
@@ -377,6 +387,25 @@ function pmprocc_get_existing_contact( $user_id, $email ) {
 }
 
 /**
+ * Check whether a user has ever had a membership level.
+ *
+ * @since TBD
+ *
+ * @param int $user_id WordPress user ID.
+ * @return bool
+ */
+function pmprocc_user_had_membership( $user_id ) {
+	global $wpdb;
+
+	return (bool) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Prepared query on a PMPro custom table.
+		$wpdb->prepare(
+			"SELECT 1 FROM $wpdb->pmpro_memberships_users WHERE user_id = %d LIMIT 1",
+			$user_id
+		)
+	);
+}
+
+/**
  * Check whether a contact has unsubscribed from email.
  *
  * @param array $contact Contact data from the Constant Contact API.
@@ -466,8 +495,7 @@ function pmprocc_profile_update( $user_id, $old_user_data = null ) {
 	// contact (keyed by the OLD email) so the upsert below doesn't orphan it.
 	// This always runs, even when "Sync on Profile Update" is "No": that setting
 	// gates ongoing field/tag syncing, but an email change must still be
-	// reconciled to avoid leaving a stale contact behind (matching Mailchimp's
-	// behavior of always following email changes by stored ID).
+	// reconciled to avoid leaving a stale contact behind.
 	if ( $old_user_data && isset( $old_user_data->user_email ) ) {
 		$new_user_data = get_userdata( $user_id );
 		if ( $new_user_data && $new_user_data->user_email !== $old_user_data->user_email ) {
