@@ -524,6 +524,19 @@ function pmprocc_handle_email_change( $user_id, $old_email, $new_email ) {
 	}
 	$put_data['update_source'] = 'Account';
 
+	// Send the user's current name too, so a name changed in the same profile
+	// save doesn't wait for the queued sync. Like the sync, an empty WordPress
+	// name keeps the name already in Constant Contact. The pmprocc_contact_data
+	// filter isn't applied here because it expects the sign_up_form shape; the
+	// sync that follows still applies it.
+	$user = get_userdata( $user_id );
+	if ( $user && '' !== $user->first_name ) {
+		$put_data['first_name'] = $user->first_name;
+	}
+	if ( $user && '' !== $user->last_name ) {
+		$put_data['last_name'] = $user->last_name;
+	}
+
 	// The v3 PUT /contacts/{id} requires list_memberships with at least one entry;
 	// an empty array returns a 400. A contact with no list memberships (e.g. it was
 	// only ever tagged, or was removed from every configured list) cannot be
