@@ -49,6 +49,7 @@ function pmprocc_activation() {
 		'remove_tags'         => 1,
 		'background_sync'     => 1,
 		'logging_enabled'     => 0,
+		'nonmember_tags'      => array(),
 	);
 
 	// Merge defaults into any existing options so upgrades from a prior version

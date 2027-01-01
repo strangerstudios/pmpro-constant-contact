@@ -94,6 +94,9 @@ function pmprocc_options_validate( $input ) {
 		$output[ $tag_key ] = ! empty( $input[ $tag_key ] ) ? array_map( 'sanitize_text_field', array_filter( (array) $input[ $tag_key ], 'is_string' ) ) : array();
 	}
 
+	// Non-member tags.
+	$output['nonmember_tags'] = ! empty( $input['nonmember_tags'] ) ? array_map( 'sanitize_text_field', array_filter( (array) $input['nonmember_tags'], 'is_string' ) ) : array();
+
 	// Prune tag mappings for levels that no longer exist so their tags don't
 	// linger in the option (and out of the controlled set) forever.
 	foreach ( array_keys( $output ) as $key ) {
@@ -290,6 +293,16 @@ function pmprocc_settings_page() {
 								</td>
 							</tr>
 						<?php endforeach; ?>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Non-Members', 'pmpro-constant-contact' ); ?></th>
+							<td>
+								<?php
+								$selected = ! empty( $options['nonmember_tags'] ) ? $options['nonmember_tags'] : array();
+								pmprocc_render_checkbox_list( 'pmprocc_options[nonmember_tags][]', $tags, $selected, 'tag_id' );
+								?>
+								<p class="description"><?php esc_html_e( 'Applied when a contact no longer has any membership level, such as after their membership expires or is cancelled. Removed automatically when they get a membership level again. Contacts are updated on their next membership change or profile update.', 'pmpro-constant-contact' ); ?></p>
+							</td>
+						</tr>
 					</table>
 
 				<?php else : ?>

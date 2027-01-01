@@ -117,9 +117,9 @@ add_action( 'init', 'pmprocc_register_action_scheduler' );
 /**
  * Sync a single user to Constant Contact.
  *
- * Adds members to the configured list and optionally manages tags. Matching
- * the Kit Add On, contacts are never removed from the list — losing a
- * membership level only removes the PMPro-controlled tags.
+ * Adds members to the configured list and optionally manages tags. Contacts
+ * are never removed from the list — losing a membership level only removes
+ * the PMPro-controlled tags.
  *
  * @param int  $user_id     WordPress user ID.
  * @param bool $update_tags Whether to sync tags.
@@ -151,13 +151,17 @@ function pmprocc_sync_contact_for_user( $user_id, $update_tags = true ) {
 
 	pmprocc_log( "Syncing user {$user_id} (" . pmprocc_mask_email( $user->user_email ) . '), levels: ' . implode( ',', $level_ids ) );
 
-	// Nothing to sync for a user with no levels and no stored contact.
-	// Mirrors pmpro-kit's "no levels and no subscriber ID" bail to avoid
-	// needless remote calls.
+	// Nothing to sync for a user with no levels and no stored contact, so
+	// avoid needless remote calls. The exception is a former member when
+	// non-member tags are set: members from before 2.0 (or added to Constant
+	// Contact by other means) may have a contact without a stored ID, so look
+	// them up by email below so they can still get the non-member tags.
 	$stored_contact_id = get_user_meta( $user_id, 'pmprocc_contact_id', true );
 	if ( empty( $level_ids ) && empty( $stored_contact_id ) ) {
-		pmprocc_log( "Nothing to sync for user {$user_id} (no levels, no stored contact)." );
-		return;
+		if ( empty( pmprocc_get_nonmember_tags() ) || ! pmprocc_user_had_membership( $user_id ) ) {
+			pmprocc_log( "Nothing to sync for user {$user_id} (no levels, no stored contact)." );
+			return;
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -166,6 +170,12 @@ function pmprocc_sync_contact_for_user( $user_id, $update_tags = true ) {
 	$existing = pmprocc_get_existing_contact( $user_id, $user->user_email );
 	if ( is_wp_error( $existing ) ) {
 		pmprocc_log( "Could not check existing contact for user {$user_id}; skipping sync: " . $existing->get_error_message() );
+		return;
+	}
+
+	// Never create a contact for a user without a membership level.
+	if ( empty( $existing ) && empty( $level_ids ) ) {
+		pmprocc_log( "Nothing to sync for user {$user_id} (no levels, no existing contact)." );
 		return;
 	}
 
@@ -245,11 +255,16 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 	$api     = PMPro_Constant_Contact_API::get_instance();
 	$options = get_option( 'pmprocc_options', array() );
 
-	// Build the set of tags this user should have.
-	$required_tags = array();
+	// Build the set of tags this user should have: their level tags, or the
+	// non-member tags if they have no membership level.
+	$nonmember_tags = pmprocc_get_nonmember_tags();
+	$required_tags  = array();
 	foreach ( $level_ids as $lid ) {
 		$level_tags    = ! empty( $options[ 'level_' . $lid . '_tags' ] ) ? $options[ 'level_' . $lid . '_tags' ] : array();
 		$required_tags = array_merge( $required_tags, $level_tags );
+	}
+	if ( empty( $level_ids ) ) {
+		$required_tags = $nonmember_tags;
 	}
 	$required_tags = array_unique( array_filter( $required_tags ) );
 
@@ -264,19 +279,19 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 	 * however, that tags added this way are not in the controlled set and so
 	 * will not be removed automatically when they no longer apply.
 	 *
-	 * @param array   $required_tags Tag IDs to assign based on membership levels.
+	 * @param array   $required_tags Tag IDs to assign based on membership levels, or the non-member tags if the user has no level.
 	 * @param WP_User $user          The WordPress user.
 	 * @param array   $level_ids     Current membership level IDs.
 	 */
 	$required_tags = apply_filters( 'pmprocc_contact_tag_ids', $required_tags, $user, $level_ids );
 
-	// Get all controlled tags (any tag mapped to any level).
+	// Get all controlled tags (any tag mapped to any level, plus the non-member tags).
 	$controlled_tags = pmprocc_get_all_configured_tags();
 
 	/**
 	 * Filter the set of tag IDs that PMPro controls (and may add/remove).
 	 *
-	 * @param array $controlled_tags Tag IDs mapped to any membership level.
+	 * @param array $controlled_tags Tag IDs mapped to any membership level or set as non-member tags.
 	 */
 	$controlled_tags = apply_filters( 'pmprocc_controlled_tag_ids', $controlled_tags );
 
@@ -306,16 +321,22 @@ function pmprocc_sync_tags_for_contact( $user_id, $contact_id, $level_ids ) {
 		}
 	}
 
-	// Tags to remove.
+	// Tags to remove. The "Remove Tags on Level Change" setting only governs
+	// level tags. Non-member tags are always removed once they no longer apply,
+	// so members who rejoin don't keep receiving campaigns aimed at lapsed
+	// members. A tag that is also mapped to a level follows the setting.
 	if ( ! empty( $options['remove_tags'] ) ) {
-		$tags_to_remove = array_diff( $current_controlled, $required_tags );
-		if ( ! empty( $tags_to_remove ) ) {
-			$result = $api->remove_tags_from_contacts( array( $contact_id ), array_values( $tags_to_remove ) );
-			if ( is_wp_error( $result ) ) {
-				pmprocc_log( "Failed to queue tag removals for contact {$contact_id}: " . $result->get_error_message() );
-			} else {
-				pmprocc_log( "Queued tags to remove from contact {$contact_id}: " . implode( ',', $tags_to_remove ) );
-			}
+		$removable_tags = $current_controlled;
+	} else {
+		$removable_tags = array_intersect( $current_controlled, array_diff( $nonmember_tags, pmprocc_get_level_tags() ) );
+	}
+	$tags_to_remove = array_diff( $removable_tags, $required_tags );
+	if ( ! empty( $tags_to_remove ) ) {
+		$result = $api->remove_tags_from_contacts( array( $contact_id ), array_values( $tags_to_remove ) );
+		if ( is_wp_error( $result ) ) {
+			pmprocc_log( "Failed to queue tag removals for contact {$contact_id}: " . $result->get_error_message() );
+		} else {
+			pmprocc_log( "Queued tags to remove from contact {$contact_id}: " . implode( ',', $tags_to_remove ) );
 		}
 	}
 }
@@ -366,6 +387,25 @@ function pmprocc_get_existing_contact( $user_id, $email ) {
 }
 
 /**
+ * Check whether a user has ever had a membership level.
+ *
+ * @since TBD
+ *
+ * @param int $user_id WordPress user ID.
+ * @return bool
+ */
+function pmprocc_user_had_membership( $user_id ) {
+	global $wpdb;
+
+	return (bool) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Prepared query on a PMPro custom table.
+		$wpdb->prepare(
+			"SELECT 1 FROM $wpdb->pmpro_memberships_users WHERE user_id = %d LIMIT 1",
+			$user_id
+		)
+	);
+}
+
+/**
  * Check whether a contact has unsubscribed from email.
  *
  * @param array $contact Contact data from the Constant Contact API.
@@ -376,11 +416,38 @@ function pmprocc_contact_is_unsubscribed( $contact ) {
 }
 
 /**
- * Get all tag IDs configured across all levels.
+ * Get all tag IDs the plugin controls: level tags plus non-member tags.
  *
  * @return array
  */
 function pmprocc_get_all_configured_tags() {
+	return array_unique( array_merge( pmprocc_get_level_tags(), pmprocc_get_nonmember_tags() ) );
+}
+
+/**
+ * Get the tag IDs set as non-member tags.
+ *
+ * Non-member tags are applied when a contact has no membership level.
+ *
+ * @since TBD
+ *
+ * @return array
+ */
+function pmprocc_get_nonmember_tags() {
+	$options = get_option( 'pmprocc_options', array() );
+	$tags    = ! empty( $options['nonmember_tags'] ) && is_array( $options['nonmember_tags'] ) ? $options['nonmember_tags'] : array();
+
+	return array_unique( array_filter( $tags ) );
+}
+
+/**
+ * Get all tag IDs configured across all levels.
+ *
+ * @since TBD
+ *
+ * @return array
+ */
+function pmprocc_get_level_tags() {
 	$options  = get_option( 'pmprocc_options', array() );
 	$all_tags = array();
 
@@ -428,8 +495,7 @@ function pmprocc_profile_update( $user_id, $old_user_data = null ) {
 	// contact (keyed by the OLD email) so the upsert below doesn't orphan it.
 	// This always runs, even when "Sync on Profile Update" is "No": that setting
 	// gates ongoing field/tag syncing, but an email change must still be
-	// reconciled to avoid leaving a stale contact behind (matching Mailchimp's
-	// behavior of always following email changes by stored ID).
+	// reconciled to avoid leaving a stale contact behind.
 	if ( $old_user_data && isset( $old_user_data->user_email ) ) {
 		$new_user_data = get_userdata( $user_id );
 		if ( $new_user_data && $new_user_data->user_email !== $old_user_data->user_email ) {
